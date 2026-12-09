@@ -80,7 +80,7 @@ jobs:
         log "Modified map paths selected: ${#map_paths[@]}"
 
         ## Get changed maps
-        mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" -- '*.map')
+        mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" | grep '\.map$')
 
         comment_body=
         attach_args=()
