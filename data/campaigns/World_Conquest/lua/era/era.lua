@@ -350,10 +350,6 @@ wc2_utils.menu_item {
 	image=images.menu_recruit_info,
 	synced=false,
 	filter = function (x, y)
-		local u wesnoth.units.get(x, y)
-		if u and u.side == wesnoth.current.side then
-			return false
-		end
 		if not wc2_era.get_faction(wesnoth.interface.get_viewing_side()) then
 			return false
 		end
