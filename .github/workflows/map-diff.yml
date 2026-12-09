@@ -72,6 +72,13 @@ jobs:
           fi
         done
 
+        log "BASE_SHA: $BASE_SHA"
+        log "HEAD_SHA: $HEAD_SHA"
+        log "Merge base: $merge_base"
+        log "Map changes from merge base to PR head:"
+        git diff --name-status "$merge_base" "$HEAD_SHA" -- '*.map'
+        log "Modified map paths selected: ${#map_paths[@]}"
+
         ## Get changed maps
         mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" -- '*.map')
 
