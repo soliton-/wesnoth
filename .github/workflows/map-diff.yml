@@ -32,31 +32,52 @@ jobs:
       run: |
         sudo apt-get -y -q install pngquant
 
-        comment_body=
-        attach_args=()
-        image_index=0
         log() { printf '\e[1m%s\e[m\n' "$*"; } # write log message in bold
         err() { printf '\e[1;31m%s\e[m\n' "$*"; exit 1; } # write error message in bold red and exit
         dim() { tr -cd ',\n' < "$1" | awk 'p {if (p!=length) f=1} {p=length} END {if (f) print "not a rectangle!"; w=p-1; h=NR-2; printf "%dx%d\n", w, h}'; }
 
+        attempt=0
+        shallow_file=$(git rev-parse --git-path shallow)
+        
         # fetch enough history and find the merge base to compare to
         while :; do
+          attempt=$((attempt + 1))
+          merge_base=
+
           if merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null); then
             # If the candidate is a shallow boundary, fetch more history before trusting it.
-            if ! grep -qx "$merge_base" .git/shallow 2>/dev/null; then
+            if ! grep -qx "$merge_base" "$shallow_file" 2>/dev/null; then
+              log "Merge base found: $merge_base"
               break
             fi
+            log "Candidate merge base is still a shallow boundary: $merge_base"
+          else
+            log "No merge base found yet"
           fi
 
           if [[ "$(git rev-parse --is-shallow-repository)" != "true" ]]; then
             err "No merge base found; the histories may be unrelated."
           fi
 
+          before=$(sha256sum "$shallow_file" 2>/dev/null || true)
           git fetch --no-tags --deepen=100 origin "$BASE_SHA" "$HEAD_SHA" || err "Could not fetch more history."
+          after=$(sha256sum "$shallow_file" 2>/dev/null || true)
+
+          if [[ "$before" == "$after" ]]; then
+            err "Fetch did not deepen the shallow history."
+          fi
+
+          if ((attempt >= 20)); then
+            err "Stopped after 20 history fetches without finding a complete merge base."
+          fi
         done
 
         ## Get changed maps
         mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" -- '*.map')
+
+        comment_body=
+        attach_args=()
+        image_index=0
 
         for map_path in "${map_paths[@]}"
         do
