@@ -27,7 +27,7 @@ jobs:
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }} # latest target branch commit when this workflow was triggered
         HEAD_SHA: ${{ github.event.pull_request.head.sha }} # latest commit on the PR branch
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ secrets.MAP_DIFF_PAT }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         sudo apt-get -y -q install pngquant
