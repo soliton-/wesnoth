@@ -8,56 +8,68 @@ on:
 jobs:
   comment-map-diff:
     permissions:
+      contents: read
       pull-requests: write
-    continue-on-error: true
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: utils/wesnoth-map-diff
     steps:
     - uses: actions/checkout@HEAD
+
     - { uses: actions/setup-node@HEAD, with: { node-version: '24' } }
     - name: Package install
       run: npm install
     - name: Package build
       run: npm run build:prod
+
     - name: Get maps diff
       env:
-        BASE_SHA: ${{ github.event.pull_request.base.sha }} # latest commit on the target branch when PR was created
+        BASE_SHA: ${{ github.event.pull_request.base.sha }} # latest target branch commit when this workflow was triggered
         HEAD_SHA: ${{ github.event.pull_request.head.sha }} # latest commit on the PR branch
         GH_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         sudo apt-get -y -q install pngquant
 
-        comment_body=""
+        comment_body=
         attach_args=()
         image_index=0
         log() { printf '\e[1m%s\e[m\n' "$*"; } # write log message in bold
         err() { printf '\e[1;31m%s\e[m\n' "$*"; exit 1; } # write error message in bold red and exit
         dim() { tr -cd ',\n' < "$1" | awk 'p {if (p!=length) f=1} {p=length} END {if (f) print "not a rectangle!"; w=p-1; h=NR-2; printf "%dx%d\n", w, h}'; }
 
-        # base/target branch is checked out; now need to get the PR branch commits
-        git fetch origin "$HEAD_SHA"
-        log graph of "$BASE_SHA".."$HEAD_SHA"
-        git log --graph --pretty=format:'%h %G?%d %s (%cr) <%an> (%cn)' "$BASE_SHA".."$HEAD_SHA"
-        log graph of HEAD.."$HEAD_SHA"
-        git log --graph --pretty=format:'%h %G?%d %s (%cr) <%an> (%cn)' HEAD.."$HEAD_SHA"
+        # fetch enough history and find the merge base to compare to
+        while :; do
+          if merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null); then
+            # If the candidate is a shallow boundary, fetch more history before trusting it.
+            if ! grep -qx "$merge_base" .git/shallow 2>/dev/null; then
+              break
+            fi
+          fi
+
+          if [[ "$(git rev-parse --is-shallow-repository)" != "true" ]]; then
+            err "No merge base found; the histories may be unrelated."
+          fi
+
+          git fetch --no-tags --deepen=100 origin "$BASE_SHA" "$HEAD_SHA" || err "Could not fetch more history."
+        done
 
         ## Get changed maps
-        mapfile -t map_paths < <(git diff --name-only --diff-filter=M HEAD "$HEAD_SHA" -- '*.map')
+        mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" -- '*.map')
 
         for map_path in "${map_paths[@]}"
         do
-          ## Get new map version
-          log "Check out $map_path from $HEAD_SHA..."
-          new_map=${map_path##*/}
-          git show "$HEAD_SHA":"$map_path" > "$new_map"
-          old_dim=$(dim "../../$map_path")
+          ## Get map versions
+          old_map="$RUNNER_TEMP/old-${image_index}.map"
+          new_map="$RUNNER_TEMP/new-${image_index}.map"
+          git show "$merge_base:$map_path" > "$old_map"
+          git show "$HEAD_SHA:$map_path" > "$new_map"
+          old_dim=$(dim "$old_map")
           new_dim=$(dim "$new_map")
 
           log "Generate map diff image for $map_path..."
-          node build/index.js "../../$map_path" "$new_map" diff_image.png
+          node build/index.js "$old_map" "$new_map" diff_image.png
 
           log 'Compress image...'
           image_index=$((image_index + 1))
