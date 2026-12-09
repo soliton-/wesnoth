@@ -36,6 +36,8 @@ jobs:
         attach_args=()
         image_index=0
         log() { printf '\e[1m%s\e[m\n' "$*"; } # write log message in bold
+        err() { printf '\e[1;31m%s\e[m\n' "$*"; exit 1; } # write error message in bold red and exit
+        dim() { tr -cd ',\n' < "$1" | awk 'p {if (p!=length) f=1} {p=length} END {if (f) print "not a rectangle!"; w=p-1; h=NR-2; printf "%dx%d\n", w, h}'; }
 
         ## Get changed maps
         git fetch --depth=1 origin "$SHA"
@@ -47,18 +49,19 @@ jobs:
           log "Check out $map_path from $SHA..."
           new_map=${map_path##*/}
           git show "$SHA":"$map_path" > "$new_map"
+          old_dim=$(dim "../../$map_path")
+          new_dim=$(dim "$new_map")
 
           log "Generate map diff image for $map_path..."
           node build/index.js "../../$map_path" "$new_map" diff_image.png
-          identify diff_image.png
 
           log 'Compress image...'
           image_index=$((image_index + 1))
           image_path="$RUNNER_TEMP/map-diff-${image_index}.png"
-          pngquant --force --output "$image_path" diff_image.png
-          identify "$image_path"
+          pngquant --verbose --output "$image_path" diff_image.png
 
           comment_body+="### $map_path"$'\n\n'
+          comment_body+="dimensions: $old_dim ➔ $new_dim"$'\n'
           comment_body+="![Map diff: $map_path]($image_path)"$'\n\n'
           attach_args+=(--attach "$image_path")
         done
