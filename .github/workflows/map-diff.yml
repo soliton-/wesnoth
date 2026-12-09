@@ -79,8 +79,8 @@ jobs:
         git diff --name-status "$merge_base" "$HEAD_SHA" -- '*.map'
         log "Modified map paths selected: ${#map_paths[@]}"
 
-        ## Get changed maps
-        mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" | grep '\.map$')
+        ## Get changed maps (not only in this working-directory)
+        mapfile -t map_paths < <(git diff --name-only --diff-filter=M "$merge_base" "$HEAD_SHA" -- ':(top,glob)**/*.map')
 
         comment_body=
         attach_args=()
