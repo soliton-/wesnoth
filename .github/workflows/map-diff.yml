@@ -1,0 +1,68 @@
+name: Map Diff
+
+on:
+  pull_request_target:
+    paths:
+    - '**.map'
+
+jobs:
+  comment-map-diff:
+    permissions:
+      pull-requests: write
+    continue-on-error: true
+    runs-on: ubuntu-20.04
+    defaults:
+      run:
+        working-directory: utils/wesnoth-map-diff
+    steps:
+    - uses: actions/checkout@v3
+    - uses: actions/setup-node@v3
+      with:
+        node-version: '16'
+    - name: Package install
+      run: npm install
+    - name: Package build
+      run: npm run build:prod
+    - name: Get maps diff
+      id: get-maps-diff
+      env:
+        SHA: ${{ github.event.pull_request.head.sha }}
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        sudo apt-get -y -q install pngquant
+
+        comment_body=""
+        attach_args=()
+        image_index=0
+        log() { printf '\e[1m%s\e[m\n' "$*"; } # write log message in bold
+
+        ## Get changed maps
+        git fetch --depth=1 origin "$SHA"
+        mapfile -t map_paths < <(git diff --name-only HEAD "$SHA" | grep '\.map$')
+
+        for map_path in "${map_paths[@]}"
+        do
+          ## Get new map version
+          log "Check out $map_path from $SHA..."
+          new_map=${map_path##*/}
+          git show "$SHA":"$map_path" > "$new_map"
+
+          log "Generate map diff image for $map_path..."
+          node build/index.js "../../$map_path" "$new_map" diff_image.png
+          identify diff_image.png
+
+          log 'Compress image...'
+          image_index=$((image_index + 1))
+          image_path="$RUNNER_TEMP/map-diff-${image_index}.png"
+          pngquant --force --output "$image_path" diff_image.png
+          identify "$image_path"
+
+          comment_body+="### $map_path"$'\n\n'
+          comment_body+="![Map diff: $map_path]($image_path)"$'\n\n'
+          attach_args+=(--attach "$image_path")
+        done
+
+        if ((${#attach_args[@]})); then
+          gh pr comment "$PR_NUMBER" --edit-last --create-if-none --body "$comment_body" "${attach_args[@]}"
+        fi
