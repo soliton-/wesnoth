@@ -15,6 +15,15 @@ jobs:
       run:
         working-directory: utils/wesnoth-map-diff
     steps:
+    - name: Create app token
+      id: app-token
+      uses: actions/create-github-app-token@HEAD
+      with:
+        client-id: ${{ vars.MAP_DIFF_APP_CLIENT_ID }}
+        private-key: ${{ secrets.MAP_DIFF_KEY }}
+        owner: soliton-
+        repositories: wesnoth
+
     - uses: actions/checkout@HEAD
 
     - { uses: actions/setup-node@HEAD, with: { node-version: '24' } }
@@ -27,7 +36,7 @@ jobs:
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }} # latest commit on the target branch (when this workflow was triggered)
         HEAD_SHA: ${{ github.event.pull_request.head.sha }} # latest commit on the PR branch
-        GH_TOKEN: ${{ secrets.MAP_DIFF_PAT }}
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         sudo apt-get -y -q install pngquant
